@@ -1,0 +1,18 @@
+{
+  "name": "mule-integration-mapper",
+  "owner": {
+    "name": "Sathis Kumar Perumal",
+    "email": "sathiskumar.perumal@ltts.com"
+  },
+  "metadata": {
+    "description": "Map a MuleSoft flow's integrations (triggers, internal flow deps, target endpoints) and produce its dependency tree + graph.",
+    "version": "1.0.0"
+  },
+  "plugins": [
+    {
+      "name": "mule-integration-mapper-plugin",
+      "source": "./",
+      "description": "Parses Mule 3.x src/main/app/*.xml for http:listener/inbound-endpoint triggers, flow-ref/vm internal deps, and db/http:request/jms/smtp/file target endpoints, rendering a GraphViz integration diagram; and generates a dependency tree/graph for a Mule Maven module via a standalone analysis pom. Provides the mule_integration_mapper_agent plus /mule-integration-map and /mule-dependency-graph commands."
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+# Generated analysis output (written into target modules, not here, but ignore if run locally)
+mule-integration-reports/
+mule-dependency-reports/
+
+# Node / IDE / OS
+node_modules/
+.idea/
+*.iml
+.vscode/
+.DS_Store

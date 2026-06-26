@@ -1,0 +1,9 @@
+{
+  "name": "mule-integration-mapper-plugin",
+  "version": "1.0.0",
+  "description": "For a MuleSoft (Mule 3.x) application: identifies from the flow XML its (1) internal dependencies on other flows/services, (2) target endpoints (DB, HTTP/SOAP, JMS, SMTP, file, brokers), and (3) trigger points (HTTP, Webhook, JMS, VM, File, Scheduler) and renders a GraphViz integration diagram; and produces a dependency tree + graph for a Mule Maven module via a standalone analysis pom that bypasses the legacy mule-app-maven-plugin build extension.",
+  "author": {
+    "name": "Sathis Kumar Perumal",
+    "email": "sathiskumar.perumal@ltts.com"
+  }
+}
