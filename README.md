@@ -53,6 +53,11 @@ anything. The Mule **Community** artifacts are still served by `repository.mules
 generator writes a self-contained pom (`packaging=jar`, no parent, mulesoft-public repo, declared
 deps) and resolves the real transitive tree. It does **not** build the Mule app.
 
+The **graph** is produced by [`depgraph-maven-plugin`](https://github.com/ferstl/depgraph-maven-plugin)
+(richer — cleaner labels and version-conflict/duplicate markers), with an automatic fallback to
+`mvn dependency:tree -DoutputType=dot` if that plugin can't be resolved. The **text tree** always uses
+the built-in `dependency:tree`.
+
 ## Scope & limits
 - Static regex heuristics over **Mule 3.x** XML — declared endpoints, not DataWeave/dynamic ones.
 - **Mule 4** (`src/main/mule/*.xml`) is future work.

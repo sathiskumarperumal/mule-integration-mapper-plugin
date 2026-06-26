@@ -35,7 +35,10 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/mule-dependency-graph.mjs" <module-path> [ou
    `packaging=pom` parent; defaults `mule.version=3.8.0`).
 3. Writes `analysis-pom.xml`: `packaging=jar`, **no `<parent>`**, properties inlined, repositories =
    Maven Central + `https://repository.mulesoft.org/nexus/content/repositories/public/`, declared deps copied.
-4. Runs `mvn -f analysis-pom.xml dependency:tree` for `text` and `dot` outputs.
+4. **Tree (text):** `mvn dependency:tree -DoutputType=text` — the reliable baseline (maven-dependency-plugin, always available).
+   **Graph (dot):** `com.github.ferstl:depgraph-maven-plugin:graph` — the **primary**, richer graph (cleaner
+   labels with scope, and **version-conflict / duplicate** markers). If that plugin can't be resolved, it
+   **automatically falls back** to `dependency:tree -DoutputType=dot`. The chosen tool is printed (`graph tool: …`).
 5. Re-renders the dot **left-to-right** with the root node highlighted →
    `dependency-graph-lr.svg`/`.png` (the readable one; the raw `dependency-graph.dot` is top-down/wide).
 

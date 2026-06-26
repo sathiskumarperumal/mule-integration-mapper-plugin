@@ -105,28 +105,44 @@ fs.writeFileSync(pomPath, analysisPom);
 console.log(`Module: ${gid}:${aid}:${resolve(ver)}  (${deps.length} declared deps)`);
 deps.forEach(d => console.log(`  • ${d.groupId}:${d.artifactId}:${resolve(d.version) || '(managed)'}${d.scope ? ':' + d.scope : ''}`));
 
-/* ---------- run mvn dependency:tree (text + dot) ----------
-   Use execSync (shell) so Windows resolves `mvn` -> mvn.cmd; quote paths for spaces. */
-const runMvn = type => {
-  const out = path.join(outDir, type === 'text' ? 'dependency-tree.txt' : 'dependency-graph.dot');
-  const cmd = `mvn -q -f "${pomPath}" dependency:tree -DoutputType=${type} -DoutputFile="${out}" -B`;
-  try {
-    execSync(cmd, { stdio: ['ignore', 'inherit', 'inherit'], timeout: 280000 });
-    return out;
-  } catch (e) { console.error(`\n[warn] mvn dependency:tree (${type}) failed — some legacy artifacts may be unresolvable.`); return null; }
+/* ---------- run mvn ----------
+   Use execSync (shell) so Windows resolves `mvn` -> mvn.cmd; quote paths for spaces.
+   - tree (text):  maven-dependency-plugin (always available, the reliable baseline)
+   - graph (dot):  depgraph-maven-plugin (richer — marks version conflicts & duplicates),
+                   with an automatic fallback to `dependency:tree -DoutputType=dot`. */
+const DEPGRAPH = 'com.github.ferstl:depgraph-maven-plugin:4.0.3';
+const sh = cmd => execSync(cmd, { stdio: ['ignore', 'inherit', 'inherit'], timeout: 280000 });
+
+const runTextTree = () => {
+  const out = path.join(outDir, 'dependency-tree.txt');
+  try { sh(`mvn -q -f "${pomPath}" dependency:tree -DoutputType=text -DoutputFile="${out}" -B`); return out; }
+  catch { console.error('\n[warn] dependency:tree (text) failed — some legacy artifacts may be unresolvable.'); return null; }
 };
-const treeTxt = runMvn('text');
-const dotRaw = runMvn('dot');
+const runGraphDot = () => {
+  const out = path.join(outDir, 'dependency-graph.dot');
+  // primary: depgraph-maven-plugin
+  try {
+    sh(`mvn -q -f "${pomPath}" ${DEPGRAPH}:graph -DgraphFormat=dot -DshowConflicts=true -DshowDuplicates=true -DoutputDirectory="${outDir}" -DoutputFileName=dependency-graph.dot -B`);
+    if (fs.existsSync(out)) { console.log('graph tool: depgraph-maven-plugin (conflicts + duplicates shown)'); return { out, tool: 'depgraph' }; }
+  } catch { /* fall through */ }
+  // fallback: dependency:tree dot
+  console.error('[warn] depgraph-maven-plugin unavailable — falling back to dependency:tree dot.');
+  try { sh(`mvn -q -f "${pomPath}" dependency:tree -DoutputType=dot -DoutputFile="${out}" -B`); return { out, tool: 'tree' }; }
+  catch { return null; }
+};
+const treeTxt = runTextTree();
+const graph = runGraphDot();
 if (treeTxt && fs.existsSync(treeTxt)) { console.log('\n=== dependency tree ===\n' + read(treeTxt)); }
 
-/* ---------- re-render the dot left-to-right with the root highlighted ---------- */
+/* ---------- re-render the graph dot left-to-right with the root highlighted ---------- */
 const findDot = () => { for (const c of ['dot', 'C:/Program Files/Graphviz/bin/dot.exe', 'C:/Program Files (x86)/Graphviz/bin/dot.exe', '/usr/bin/dot', '/opt/homebrew/bin/dot']) { try { execFileSync(c, ['-V'], { stdio: 'ignore' }); return c; } catch {} } return null; };
 const dotBin = findDot();
 const rendered = [];
-if (dotRaw && fs.existsSync(dotRaw) && dotBin) {
-  let d = read(dotRaw);
-  const rootCoord = `${gid}:${aid}:jar:${resolve(ver)}`;
-  d = d.replace(/\{/, `{\n  rankdir=LR; ranksep=1.4; nodesep=0.12;\n  node [shape=box, fontsize=10, fontname=Helvetica, style=filled, fillcolor="#eef"];\n  edge [arrowsize=0.7];\n  "${rootCoord}" [fillcolor="#fdd", shape=box3d];`);
+if (graph && fs.existsSync(graph.out) && dotBin) {
+  let d = read(graph.out);
+  // depgraph node ids are "g:a:type"; dependency:tree uses "g:a:type:version"
+  const rootId = graph.tool === 'depgraph' ? `${gid}:${aid}:jar` : `${gid}:${aid}:jar:${resolve(ver)}`;
+  d = d.replace(/\{/, `{\n  rankdir=LR; ranksep=1.3; nodesep=0.12;\n  "${rootId}" [fillcolor="#fdd", style=filled, shape=box3d];`);
   const lrDot = path.join(outDir, 'dependency-graph-lr.dot');
   fs.writeFileSync(lrDot, d);
   for (const fmt of ['svg', 'png']) {
@@ -137,5 +153,5 @@ if (dotRaw && fs.existsSync(dotRaw) && dotBin) {
 
 /* ---------- report ---------- */
 console.log(`\nWrote: ${path.relative(modPath, pomPath)}`);
-[treeTxt, dotRaw, ...rendered].filter(Boolean).forEach(p => console.log(`Wrote: ${path.relative(modPath, p)}`));
+[treeTxt, graph && graph.out, ...rendered].filter(Boolean).forEach(p => console.log(`Wrote: ${path.relative(modPath, p)}`));
 if (!dotBin) console.log('GraphViz `dot` not found — .dot emitted; install GraphViz to render SVG/PNG.');
