@@ -22,18 +22,89 @@
  *         <out>/dependency-graph-lr.dot/.svg/.png   (readable left-to-right, root highlighted)
  *
  * Usage:  node mule-dependency-graph.mjs <module-path> [out-dir]
- * No third-party deps — Node 18+. Requires `mvn` on PATH; GraphViz `dot` optional (for SVG/PNG).
+ *   ...or scan a remote repo directly (shallow/sparse clone into a temp dir, auto-cleaned):
+ *         node mule-dependency-graph.mjs --git <url> [--module <subpath>] [--ref <branch>] [--out <dir>] [--keep]
+ *   (In CI/CD you do NOT need --git — point at the already-checked-out workspace path.)
+ * No third-party deps — Node 18+. Requires `mvn` on PATH (+ `git` for --git mode); GraphViz `dot` optional.
  */
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, execSync } from 'node:child_process';
 
-const modPath = path.resolve(process.argv[2] || '.');
-const modPom = path.join(modPath, 'pom.xml');
-if (!fs.existsSync(modPom)) { console.error('No pom.xml at ' + modPath); process.exit(1); }
-const outDir = path.resolve(process.argv[3] || path.join(modPath, 'mule-dependency-reports'));
-fs.mkdirSync(outDir, { recursive: true });
 const read = f => fs.readFileSync(f, 'utf8');
+
+/* ---------- resolve the module path (positional OR --git remote) ---------- */
+const argv = process.argv.slice(2);
+let modPath, outDir, tmpClone = null, keepClone = false;
+
+const listPomDirs = base => {                  // dirs (relative) that contain a pom.xml — for error hints
+  const acc = [];
+  const walk = (d, depth) => {
+    if (depth > 4) return;
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      if (e.name === '.git' || e.name === 'target') continue;
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) { if (fs.existsSync(path.join(p, 'pom.xml'))) acc.push(path.relative(base, p) || '.'); walk(p, depth + 1); }
+    }
+  };
+  if (fs.existsSync(path.join(base, 'pom.xml'))) acc.push('.');
+  try { walk(base, 0); } catch {}
+  return acc;
+};
+
+if (argv[0] && argv[0].startsWith('--')) {
+  // flag mode
+  const flags = {};
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--keep') { keepClone = true; continue; }
+    if (a.startsWith('--')) { flags[a.slice(2)] = argv[i + 1]; i++; }
+  }
+  if (!flags.git) { console.error('Usage: --git <url> [--module <subpath>] [--ref <branch>] [--out <dir>] [--keep]'); process.exit(1); }
+  try { execFileSync('git', ['--version'], { stdio: 'ignore' }); }
+  catch { console.error('`git` not found on PATH — required for --git mode.'); process.exit(1); }
+
+  tmpClone = fs.mkdtempSync(path.join(os.tmpdir(), 'muledg-'));
+  const refArgs = flags.ref ? ['--branch', flags.ref] : [];
+  console.log(`Cloning ${flags.git}${flags.ref ? ` @ ${flags.ref}` : ''} (shallow${flags.module ? ', sparse' : ''}) …`);
+  try {
+    if (flags.module) {
+      // sparse + shallow: avoids long-path checkout failures for sibling modules; cone mode keeps the root pom
+      execFileSync('git', ['clone', '--depth', '1', '--sparse', '-c', 'core.longpaths=true', ...refArgs, flags.git, tmpClone], { stdio: 'inherit' });
+      execFileSync('git', ['-C', tmpClone, 'sparse-checkout', 'set', flags.module], { stdio: 'inherit' });
+    } else {
+      execFileSync('git', ['clone', '--depth', '1', '-c', 'core.longpaths=true', ...refArgs, flags.git, tmpClone], { stdio: 'inherit' });
+    }
+  } catch (e) { console.error('git clone failed: ' + (e.message || e)); fs.rmSync(tmpClone, { recursive: true, force: true, maxRetries: 3 }); process.exit(1); }
+
+  modPath = flags.module ? path.join(tmpClone, flags.module) : tmpClone;
+  if (!fs.existsSync(path.join(modPath, 'pom.xml'))) {
+    // list pom-bearing dirs from the git TREE (works even though sparse checkout didn't materialize siblings)
+    let found = [];
+    try {
+      found = execFileSync('git', ['-C', tmpClone, 'ls-tree', '-r', '--name-only', 'HEAD'], { encoding: 'utf8' })
+        .split('\n').filter(l => l.endsWith('pom.xml')).map(l => path.posix.dirname(l)).filter(d => d !== '.');
+    } catch { found = listPomDirs(tmpClone); }
+    console.error(`No pom.xml at ${flags.module ? `--module ${flags.module}` : 'repo root'}.`);
+    if (found.length) console.error('Modules with a pom.xml (use one as --module):\n  ' + found.join('\n  '));
+    fs.rmSync(tmpClone, { recursive: true, force: true, maxRetries: 3 });
+    process.exit(1);
+  }
+  // reports must live OUTSIDE the temp clone (it gets deleted)
+  outDir = path.resolve(flags.out || path.join(process.cwd(), 'mule-dependency-reports'));
+} else {
+  // positional mode (unchanged)
+  modPath = path.resolve(argv[0] || '.');
+  if (!fs.existsSync(path.join(modPath, 'pom.xml'))) { console.error('No pom.xml at ' + modPath); process.exit(1); }
+  outDir = path.resolve(argv[1] || path.join(modPath, 'mule-dependency-reports'));
+}
+
+const cleanup = () => { if (tmpClone && !keepClone) { try { fs.rmSync(tmpClone, { recursive: true, force: true, maxRetries: 3 }); } catch {} } };
+process.on('exit', cleanup);
+
+const modPom = path.join(modPath, 'pom.xml');
+fs.mkdirSync(outDir, { recursive: true });
 
 /* ---------- parse the module pom ---------- */
 const pom = read(modPom);
@@ -152,6 +223,9 @@ if (graph && fs.existsSync(graph.out) && dotBin) {
 }
 
 /* ---------- report ---------- */
-console.log(`\nWrote: ${path.relative(modPath, pomPath)}`);
-[treeTxt, graph && graph.out, ...rendered].filter(Boolean).forEach(p => console.log(`Wrote: ${path.relative(modPath, p)}`));
+// positional mode: paths relative to the module (tidy); git mode: absolute (reports live under cwd, not the temp clone)
+const show = p => tmpClone ? p : path.relative(modPath, p);
+console.log(`\nWrote: ${show(pomPath)}`);
+[treeTxt, graph && graph.out, ...rendered].filter(Boolean).forEach(p => console.log(`Wrote: ${show(p)}`));
 if (!dotBin) console.log('GraphViz `dot` not found — .dot emitted; install GraphViz to render SVG/PNG.');
+if (tmpClone) console.log(keepClone ? `Clone kept at: ${tmpClone}` : 'Temp clone removed.');

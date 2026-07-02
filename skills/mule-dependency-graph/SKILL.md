@@ -19,15 +19,26 @@ The work is one Node script: `scripts/mule-dependency-graph.mjs`.
 |---|---|---|
 | Maven 3.6+ | `mvn -v` | https://maven.apache.org |
 | Node.js 18+ | `node --version` | https://nodejs.org |
+| Git | `git --version` | only for `--git` mode (remote repo scan) |
 | GraphViz `dot` | `dot -V` | `winget install Graphviz.Graphviz` / `brew install graphviz` |
 | Network | — | access to Maven Central + `repository.mulesoft.org` |
 
 ## Step 1 — Run the generator
 ```bash
+# local module dir (containing pom.xml):
 node "${CLAUDE_PLUGIN_ROOT}/scripts/mule-dependency-graph.mjs" <module-path> [out-dir]
+
+# or scan a remote repo directly (shallow/sparse clone to a temp dir, auto-cleaned):
+node "${CLAUDE_PLUGIN_ROOT}/scripts/mule-dependency-graph.mjs" --git <url> [--module <subpath>] [--ref <branch>] [--out <dir>] [--keep]
 ```
 `<module-path>` is the module dir containing `pom.xml`. Default `out-dir` is
-`<module>/mule-dependency-reports/`.
+`<module>/mule-dependency-reports/`. In `--git` mode, reports default to `./mule-dependency-reports/`
+(under the current dir, since the clone is temporary); pass `--module` for a multi-module repo so the
+clone stays sparse, and `--keep` to retain the clone for inspection.
+
+> In a **CI/CD pipeline** you don't need `--git` — the checkout step already put the repo on disk, so
+> just pass the workspace path (`$GITHUB_WORKSPACE/<module>`, `$CI_PROJECT_DIR/<module>`, …). `--git`
+> is for ad-hoc scans of a repo you don't have checked out.
 
 ## Step 2 — What it does
 1. Reads the module `pom.xml`: groupId/artifactId/version + declared `<dependencies>`.

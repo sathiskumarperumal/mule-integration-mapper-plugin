@@ -26,11 +26,16 @@ fails on these modules because of the legacy `mule-app-maven-plugin` build exten
 node scripts/mule-integration-map.mjs   /path/to/mule-module
 # dependency tree + graph:
 node scripts/mule-dependency-graph.mjs  /path/to/mule-module
+# dependency tree + graph from a remote repo (shallow/sparse clone to temp, auto-cleaned):
+node scripts/mule-dependency-graph.mjs  --git https://github.com/org/repo --module my-module
 
 # or in Claude Code:
 /mule-integration-map  /path/to/mule-module
 /mule-dependency-graph /path/to/mule-module
+/mule-dependency-graph --git https://github.com/org/repo --module my-module
 ```
+> In CI/CD you don't need `--git` — the pipeline already checked out the repo, so pass the workspace
+> path (e.g. `$GITHUB_WORKSPACE/<module>`). `--git` is for ad-hoc scans of a repo not on disk.
 
 ## Output
 - Integration: `<module>/mule-integration-reports/` — `integration-map.json`,
